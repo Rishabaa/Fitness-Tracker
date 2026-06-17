@@ -1,0 +1,1282 @@
+import React, { useState, useEffect } from 'react';
+import { authAPI, tasksAPI, workoutsAPI, nutritionAPI } from './services/api';
+
+function App() {
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [currentPage, setCurrentPage] = useState('login'); // 'login' or 'signup'
+  const [email, setEmail] = useState('alex@example.com');
+  const [password, setPassword] = useState('password');
+  const [name, setName] = useState('');
+  const [height, setHeight] = useState('');
+  const [weight, setWeight] = useState('');
+  const [currentUser, setCurrentUser] = useState(null);
+  const [completedTasks, setCompletedTasks] = useState([]);
+  const [todayTasks, setTodayTasks] = useState([]);
+  const [streak, setStreak] = useState(0);
+  const [workouts, setWorkouts] = useState([]);
+  const [nutrition, setNutrition] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  // Check authentication on app load
+  useEffect(() => {
+    const checkAuth = async () => {
+      if (authAPI.isAuthenticated()) {
+        try {
+          const user = await authAPI.getCurrentUser();
+          setCurrentUser(user);
+          setIsLoggedIn(true);
+          setCurrentPage('dashboard');
+          await loadUserData();
+        } catch (error) {
+          console.error('Auth check failed:', error);
+          authAPI.logout();
+        }
+      }
+    };
+    checkAuth();
+  }, []);
+
+  // Load user data from API
+  const loadUserData = async () => {
+    try {
+      setLoading(true);
+      const [tasksData, todayData, workoutsData, nutritionData] = await Promise.all([
+        tasksAPI.getCompletedTasks(),
+        tasksAPI.getTodayTasks(),
+        workoutsAPI.getWorkouts(),
+        nutritionAPI.getNutrition()
+      ]);
+      
+      setCompletedTasks(tasksData);
+      setTodayTasks(todayData.todayTasks);
+      setStreak(todayData.streak);
+      setWorkouts(workoutsData);
+      setNutrition(nutritionData);
+    } catch (error) {
+      console.error('Failed to load user data:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    try {
+      setLoading(true);
+      const response = await authAPI.login({ email, password });
+      
+      setCurrentUser(response.user);
+      setIsLoggedIn(true);
+      setCurrentPage('dashboard');
+      await loadUserData();
+      
+      // Clear form
+      setEmail('');
+      setPassword('');
+    } catch (error) {
+      alert(error.message || 'Login failed. Please check your credentials.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSignup = async (e) => {
+    e.preventDefault();
+    try {
+      setLoading(true);
+      const response = await authAPI.signup({
+        name,
+        email,
+        password,
+        height: parseInt(height),
+        weight: parseInt(weight)
+      });
+      
+      setCurrentUser(response.user);
+      setIsLoggedIn(true);
+      setCurrentPage('dashboard');
+      await loadUserData();
+      
+      // Clear form
+      setName('');
+      setEmail('');
+      setPassword('');
+      setHeight('');
+      setWeight('');
+    } catch (error) {
+      alert(error.message || 'Signup failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Calculate BMI
+  const userBMI = currentUser ? (currentUser.weight / Math.pow(currentUser.height / 100, 2)).toFixed(1) : '22.9';
+
+  const handleTaskComplete = async (taskId, taskTitle, category) => {
+    try {
+      const response = await tasksAPI.completeTask({
+        taskId,
+        title: taskTitle,
+        category
+      });
+      
+      // Add the new task to the local state
+      setCompletedTasks(prev => [response.task, ...prev]);
+      setTodayTasks(prev => [response.task, ...prev]);
+      
+      // Reload today's data to get updated streak
+      const todayData = await tasksAPI.getTodayTasks();
+      setStreak(todayData.streak);
+      
+    } catch (error) {
+      console.error('Failed to complete task:', error);
+      if (error.message.includes('already completed today')) {
+        alert('This task has already been completed today!');
+      } else {
+        alert('Failed to complete task. Please try again.');
+      }
+    }
+  };
+
+  const addWorkout = async (workoutData) => {
+    try {
+      const response = await workoutsAPI.addWorkout(workoutData);
+      setWorkouts(prev => [response.workout, ...prev]);
+      return response.workout;
+    } catch (error) {
+      console.error('Failed to add workout:', error);
+      throw error;
+    }
+  };
+
+  const addNutrition = async (nutritionData) => {
+    try {
+      const response = await nutritionAPI.addNutrition(nutritionData);
+      setNutrition(prev => [response.nutrition, ...prev]);
+      return response.nutrition;
+    } catch (error) {
+      console.error('Failed to add nutrition:', error);
+      throw error;
+    }
+  };
+
+  const renderDashboard = () => (
+    <div style={{ minHeight: '100vh', backgroundColor: '#f9fafb', padding: '24px' }}>
+      <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
+        {/* Header */}
+        <div style={{ 
+          display: 'flex', 
+          justifyContent: 'space-between', 
+          alignItems: 'center',
+          marginBottom: '24px',
+          padding: '16px',
+          backgroundColor: 'white',
+          borderRadius: '12px',
+          boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
+        }}>
+          <div>
+            <h1 style={{ 
+              fontSize: '24px', 
+              fontWeight: 'bold',
+              background: 'linear-gradient(to right, #2563eb, #7c3aed)',
+              WebkitBackgroundClip: 'text',
+              WebkitTextFillColor: 'transparent',
+              margin: 0
+            }}>
+              FitTrack
+            </h1>
+            <p style={{ margin: '4px 0 0 0', color: '#6b7280', fontSize: '14px' }}>
+              Welcome back, {currentUser?.name || 'User'}!
+            </p>
+          </div>
+          <button 
+            onClick={() => {
+              authAPI.logout();
+              setIsLoggedIn(false);
+              setCurrentPage('login');
+              setCurrentUser(null);
+              setCompletedTasks([]);
+              setTodayTasks([]);
+              setStreak(0);
+              setWorkouts([]);
+              setNutrition([]);
+            }}
+            style={{
+              padding: '8px 16px',
+              backgroundColor: '#ef4444',
+              color: 'white',
+              border: 'none',
+              borderRadius: '8px',
+              cursor: 'pointer'
+            }}
+          >
+            Logout
+          </button>
+        </div>
+
+        {/* BMI and Streak Cards */}
+        <div style={{ 
+          display: 'grid', 
+          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+          gap: '16px',
+          marginBottom: '24px'
+        }}>
+          <div style={{ 
+            padding: '20px',
+            backgroundColor: 'white',
+            borderRadius: '12px',
+            boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
+          }}>
+            <div style={{ color: '#6b7280', fontSize: '14px' }}>BMI</div>
+            <div style={{ fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>{userBMI}</div>
+            <div style={{ color: '#6b7280', fontSize: '14px' }}>
+              Status: {userBMI < 18.5 ? 'Underweight' : userBMI < 25 ? 'Normal' : userBMI < 30 ? 'Overweight' : 'Obese'}
+            </div>
+          </div>
+          <div style={{ 
+            padding: '20px',
+            backgroundColor: 'white',
+            borderRadius: '12px',
+            boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
+          }}>
+            <div style={{ color: '#6b7280', fontSize: '14px' }}>Streak</div>
+            <div style={{ fontSize: '32px', fontWeight: 'bold', color: '#111827' }}>{streak} days</div>
+            <div style={{ color: '#6b7280', fontSize: '12px' }}>
+              {todayTasks.length} tasks completed today
+            </div>
+          </div>
+        </div>
+
+        {/* Today's Tasks Section */}
+        <div style={{ 
+          padding: '24px',
+          backgroundColor: 'white',
+          borderRadius: '16px',
+          boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+          marginBottom: '24px'
+        }}>
+          <h2 style={{ 
+            fontSize: '24px', 
+            fontWeight: 'bold',
+            background: 'linear-gradient(to right, #2563eb, #7c3aed)',
+            WebkitBackgroundClip: 'text',
+            WebkitTextFillColor: 'transparent',
+            marginBottom: '16px'
+          }}>
+            Today's Tasks
+          </h2>
+          
+          <div style={{ color: '#6b7280', fontSize: '14px', marginBottom: '16px' }}>
+            BMI: {userBMI} • Streak: {streak} days • Today: {todayTasks.length} tasks completed
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {(() => {
+              const bmiNum = parseFloat(userBMI);
+              let tasks = [];
+              
+              if (bmiNum < 18.5) {
+                // Underweight tasks - focus on building healthy weight
+                tasks = [
+                  { id: 'protein-meal', task: 'Eat protein-rich meals (chicken, fish, eggs)', category: 'nutrition' },
+                  { id: 'strength-training', task: 'Complete strength training for muscle building', category: 'exercise' },
+                  { id: 'healthy-carbs', task: 'Include healthy carbs (rice, oats, sweet potatoes)', category: 'nutrition' },
+                  { id: 'calorie-tracking', task: 'Track calories to ensure adequate intake', category: 'nutrition' },
+                  { id: 'water-intake', task: 'Drink 8+ glasses of water daily', category: 'hydration' },
+                  { id: 'rest-recovery', task: 'Get 7-8 hours of quality sleep', category: 'lifestyle' }
+                ];
+              } else if (bmiNum < 25) {
+                // Normal weight tasks - maintain healthy lifestyle
+                tasks = [
+                  { id: 'balanced-meal', task: 'Eat a balanced meal with all food groups', category: 'nutrition' },
+                  { id: 'cardio', task: 'Complete 30 minutes of cardio exercise', category: 'exercise' },
+                  { id: 'strength', task: 'Do strength training exercises', category: 'exercise' },
+                  { id: 'log-meals', task: 'Log all meals and snacks', category: 'nutrition' },
+                  { id: 'water', task: 'Drink 8+ glasses of water', category: 'hydration' },
+                  { id: 'walk', task: 'Take a 20-minute walk', category: 'exercise' }
+                ];
+              } else if (bmiNum < 30) {
+                // Overweight tasks - focus on weight management
+                tasks = [
+                  { id: 'portion-control', task: 'Practice portion control at meals', category: 'nutrition' },
+                  { id: 'cardio-45', task: 'Complete 45 minutes of cardio exercise', category: 'exercise' },
+                  { id: 'vegetables', task: 'Eat 5+ servings of vegetables today', category: 'nutrition' },
+                  { id: 'avoid-processed', task: 'Avoid processed foods and sugary drinks', category: 'nutrition' },
+                  { id: 'water-extra', task: 'Drink 10+ glasses of water', category: 'hydration' },
+                  { id: 'stairs', task: 'Take stairs instead of elevator', category: 'exercise' }
+                ];
+              } else {
+                // Obese tasks - intensive weight loss focus
+                tasks = [
+                  { id: 'calorie-deficit', task: 'Maintain calorie deficit (track intake)', category: 'nutrition' },
+                  { id: 'cardio-60', task: 'Complete 60 minutes of cardio exercise', category: 'exercise' },
+                  { id: 'whole-foods', task: 'Eat only whole, unprocessed foods', category: 'nutrition' },
+                  { id: 'no-sugar', task: 'Avoid all added sugars and sweets', category: 'nutrition' },
+                  { id: 'water-max', task: 'Drink 12+ glasses of water', category: 'hydration' },
+                  { id: 'walk-extra', task: 'Take 10,000+ steps today', category: 'exercise' },
+                  { id: 'meal-prep', task: 'Prepare healthy meals for the week', category: 'nutrition' }
+                ];
+              }
+              
+              return tasks.map((item, index) => {
+                const isCompleted = todayTasks.some(task => task.taskId === item.id);
+                return (
+                  <div key={index} style={{ 
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '12px',
+                    padding: '12px',
+                    backgroundColor: isCompleted ? '#dcfce7' : '#f9fafb',
+                    borderRadius: '8px',
+                    border: `1px solid ${isCompleted ? '#16a34a' : '#e5e7eb'}`
+                  }}>
+                    <input 
+                      type="checkbox" 
+                      checked={isCompleted}
+                      onChange={() => handleTaskComplete(item.id, item.task, item.category)}
+                      style={{ width: '20px', height: '20px' }} 
+                    />
+                    <span style={{ 
+                      color: isCompleted ? '#16a34a' : '#111827', 
+                      fontWeight: '500',
+                      textDecoration: isCompleted ? 'line-through' : 'none'
+                    }}>
+                      {item.task}
+                    </span>
+                    <span style={{ 
+                      padding: '4px 8px',
+                      fontSize: '12px',
+                      borderRadius: '12px',
+                      backgroundColor: item.category === 'nutrition' ? '#dbeafe' : 
+                                     item.category === 'exercise' ? '#fecaca' : 
+                                     item.category === 'lifestyle' ? '#fef3c7' : '#dcfce7',
+                      color: item.category === 'nutrition' ? '#1e40af' : 
+                             item.category === 'exercise' ? '#dc2626' : 
+                             item.category === 'lifestyle' ? '#92400e' : '#16a34a'
+                    }}>
+                      {item.category}
+                    </span>
+                    {isCompleted && <span style={{ color: '#16a34a', fontSize: '12px' }}>✓ Completed</span>}
+                  </div>
+                );
+              });
+            })()}
+          </div>
+        </div>
+
+        {/* Navigation Cards */}
+        <div style={{ 
+          display: 'grid', 
+          gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))',
+          gap: '16px'
+        }}>
+          <div 
+            onClick={() => setCurrentPage('workouts')}
+            style={{ 
+              padding: '20px',
+              backgroundColor: 'white',
+              borderRadius: '12px',
+              boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+              cursor: 'pointer',
+              transition: 'transform 0.2s',
+              textDecoration: 'none'
+            }}
+            onMouseOver={(e) => e.target.style.transform = 'translateY(-2px)'}
+            onMouseOut={(e) => e.target.style.transform = 'translateY(0)'}
+          >
+            <div style={{ fontSize: '18px', fontWeight: '600', color: '#111827', marginBottom: '8px' }}>
+              Workouts
+            </div>
+            <div style={{ color: '#6b7280', fontSize: '14px' }}>
+              Log and review sessions
+            </div>
+          </div>
+
+          <div 
+            onClick={() => setCurrentPage('nutrition')}
+            style={{ 
+              padding: '20px',
+              backgroundColor: 'white',
+              borderRadius: '12px',
+              boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+              cursor: 'pointer',
+              transition: 'transform 0.2s'
+            }}
+            onMouseOver={(e) => e.target.style.transform = 'translateY(-2px)'}
+            onMouseOut={(e) => e.target.style.transform = 'translateY(0)'}
+          >
+            <div style={{ fontSize: '18px', fontWeight: '600', color: '#111827', marginBottom: '8px' }}>
+              Nutrition
+            </div>
+            <div style={{ color: '#6b7280', fontSize: '14px' }}>
+              Track your meals
+            </div>
+          </div>
+
+          <div 
+            onClick={() => setCurrentPage('goals')}
+            style={{ 
+              padding: '20px',
+              backgroundColor: 'white',
+              borderRadius: '12px',
+              boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+              cursor: 'pointer',
+              transition: 'transform 0.2s'
+            }}
+            onMouseOver={(e) => e.target.style.transform = 'translateY(-2px)'}
+            onMouseOut={(e) => e.target.style.transform = 'translateY(0)'}
+          >
+            <div style={{ fontSize: '18px', fontWeight: '600', color: '#111827', marginBottom: '8px' }}>
+              Goals & Achievements
+            </div>
+            <div style={{ color: '#6b7280', fontSize: '14px' }}>
+              View completed tasks
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderWorkoutsPage = () => (
+    <div style={{ minHeight: '100vh', backgroundColor: '#f9fafb', padding: '24px' }}>
+      <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
+        {/* Header */}
+        <div style={{ 
+          display: 'flex', 
+          justifyContent: 'space-between', 
+          alignItems: 'center',
+          marginBottom: '24px',
+          padding: '16px',
+          backgroundColor: 'white',
+          borderRadius: '12px',
+          boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
+        }}>
+          <div>
+            <button 
+              onClick={() => setCurrentPage('dashboard')}
+              style={{
+                padding: '8px 16px',
+                backgroundColor: '#6b7280',
+                color: 'white',
+                border: 'none',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                marginRight: '16px'
+              }}
+            >
+              ← Back to Dashboard
+            </button>
+            <h1 style={{ 
+              fontSize: '24px', 
+              fontWeight: 'bold',
+              background: 'linear-gradient(to right, #2563eb, #7c3aed)',
+              WebkitBackgroundClip: 'text',
+              WebkitTextFillColor: 'transparent',
+              margin: 0,
+              display: 'inline'
+            }}>
+              Workouts
+            </h1>
+          </div>
+        </div>
+
+        {/* Add Workout Form */}
+        <div style={{ 
+          padding: '24px',
+          backgroundColor: 'white',
+          borderRadius: '12px',
+          boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+          marginBottom: '24px'
+        }}>
+          <h2 style={{ fontSize: '20px', fontWeight: '600', marginBottom: '16px', color: '#111827' }}>
+            Log New Workout
+          </h2>
+          <WorkoutForm onSubmit={addWorkout} />
+        </div>
+
+        {/* Workout History */}
+        <div style={{ 
+          padding: '24px',
+          backgroundColor: 'white',
+          borderRadius: '12px',
+          boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
+        }}>
+          <h2 style={{ fontSize: '20px', fontWeight: '600', marginBottom: '16px', color: '#111827' }}>
+            Workout History
+          </h2>
+          {workouts.length === 0 ? (
+            <p style={{ color: '#6b7280' }}>No workouts logged yet. Start by adding your first workout above!</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {workouts.map(workout => (
+                <div key={workout.id} style={{ 
+                  padding: '16px',
+                  backgroundColor: '#f9fafb',
+                  borderRadius: '8px',
+                  border: '1px solid #e5e7eb'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <h3 style={{ fontSize: '16px', fontWeight: '600', color: '#111827', margin: '0 0 4px 0' }}>
+                        {workout.type}
+                      </h3>
+                      <p style={{ color: '#6b7280', margin: '0', fontSize: '14px' }}>
+                        Duration: {workout.duration} minutes • Calories: {workout.calories}
+                      </p>
+                    </div>
+                    <span style={{ color: '#6b7280', fontSize: '12px' }}>
+                      {new Date(workout.createdAt).toLocaleDateString()}
+                    </span>
+                  </div>
+                  {workout.notes && (
+                    <p style={{ color: '#374151', margin: '8px 0 0 0', fontSize: '14px' }}>
+                      Notes: {workout.notes}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderNutritionPage = () => (
+    <div style={{ minHeight: '100vh', backgroundColor: '#f9fafb', padding: '24px' }}>
+      <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
+        {/* Header */}
+        <div style={{ 
+          display: 'flex', 
+          justifyContent: 'space-between', 
+          alignItems: 'center',
+          marginBottom: '24px',
+          padding: '16px',
+          backgroundColor: 'white',
+          borderRadius: '12px',
+          boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
+        }}>
+          <div>
+            <button 
+              onClick={() => setCurrentPage('dashboard')}
+              style={{
+                padding: '8px 16px',
+                backgroundColor: '#6b7280',
+                color: 'white',
+                border: 'none',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                marginRight: '16px'
+              }}
+            >
+              ← Back to Dashboard
+            </button>
+            <h1 style={{ 
+              fontSize: '24px', 
+              fontWeight: 'bold',
+              background: 'linear-gradient(to right, #2563eb, #7c3aed)',
+              WebkitBackgroundClip: 'text',
+              WebkitTextFillColor: 'transparent',
+              margin: 0,
+              display: 'inline'
+            }}>
+              Nutrition
+            </h1>
+          </div>
+        </div>
+
+        {/* Add Nutrition Form */}
+        <div style={{ 
+          padding: '24px',
+          backgroundColor: 'white',
+          borderRadius: '12px',
+          boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
+          marginBottom: '24px'
+        }}>
+          <h2 style={{ fontSize: '20px', fontWeight: '600', marginBottom: '16px', color: '#111827' }}>
+            Log Meal
+          </h2>
+          <NutritionForm onSubmit={addNutrition} />
+        </div>
+
+        {/* Nutrition History */}
+        <div style={{ 
+          padding: '24px',
+          backgroundColor: 'white',
+          borderRadius: '12px',
+          boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
+        }}>
+          <h2 style={{ fontSize: '20px', fontWeight: '600', marginBottom: '16px', color: '#111827' }}>
+            Meal History
+          </h2>
+          {nutrition.length === 0 ? (
+            <p style={{ color: '#6b7280' }}>No meals logged yet. Start by adding your first meal above!</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {nutrition.map(meal => (
+                <div key={meal.id} style={{ 
+                  padding: '16px',
+                  backgroundColor: '#f9fafb',
+                  borderRadius: '8px',
+                  border: '1px solid #e5e7eb'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <h3 style={{ fontSize: '16px', fontWeight: '600', color: '#111827', margin: '0 0 4px 0' }}>
+                        {meal.food}
+                      </h3>
+                      <p style={{ color: '#6b7280', margin: '0', fontSize: '14px' }}>
+                        Calories: {meal.calories} • Protein: {meal.protein}g • Carbs: {meal.carbs}g • Fat: {meal.fat}g
+                      </p>
+                    </div>
+                    <span style={{ color: '#6b7280', fontSize: '12px' }}>
+                      {new Date(meal.createdAt).toLocaleDateString()}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderGoalsPage = () => (
+    <div style={{ minHeight: '100vh', backgroundColor: '#f9fafb', padding: '24px' }}>
+      <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
+        {/* Header */}
+        <div style={{ 
+          display: 'flex', 
+          justifyContent: 'space-between', 
+          alignItems: 'center',
+          marginBottom: '24px',
+          padding: '16px',
+          backgroundColor: 'white',
+          borderRadius: '12px',
+          boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
+        }}>
+          <div>
+            <button 
+              onClick={() => setCurrentPage('dashboard')}
+              style={{
+                padding: '8px 16px',
+                backgroundColor: '#6b7280',
+                color: 'white',
+                border: 'none',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                marginRight: '16px'
+              }}
+            >
+              ← Back to Dashboard
+            </button>
+            <h1 style={{ 
+              fontSize: '24px', 
+              fontWeight: 'bold',
+              background: 'linear-gradient(to right, #2563eb, #7c3aed)',
+              WebkitBackgroundClip: 'text',
+              WebkitTextFillColor: 'transparent',
+              margin: 0,
+              display: 'inline'
+            }}>
+              Goals & Achievements
+            </h1>
+          </div>
+        </div>
+
+        {/* Completed Tasks */}
+        <div style={{ 
+          padding: '24px',
+          backgroundColor: 'white',
+          borderRadius: '12px',
+          boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
+        }}>
+          <h2 style={{ fontSize: '20px', fontWeight: '600', marginBottom: '16px', color: '#111827' }}>
+            Completed Tasks
+          </h2>
+          <p style={{ color: '#6b7280', marginBottom: '16px' }}>
+            Total completed: {completedTasks.length} tasks
+          </p>
+          
+          {completedTasks.length === 0 ? (
+            <p style={{ color: '#6b7280' }}>No completed tasks yet. Complete some tasks on the dashboard to see them here!</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {completedTasks.map(task => (
+                <div key={task.id} style={{ 
+                  padding: '16px',
+                  backgroundColor: '#dcfce7',
+                  borderRadius: '8px',
+                  border: '1px solid #16a34a'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <h3 style={{ fontSize: '16px', fontWeight: '600', color: '#16a34a', margin: '0 0 4px 0' }}>
+                        ✓ {task.title}
+                      </h3>
+                      <p style={{ color: '#15803d', margin: '0', fontSize: '14px' }}>
+                        Category: {task.category}
+                      </p>
+                    </div>
+                    <span style={{ color: '#15803d', fontSize: '12px' }}>
+                      {new Date(task.completedAt).toLocaleDateString()}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  // Conditional rendering logic
+  if (isLoggedIn) {
+    // Render different pages based on currentPage state
+    if (currentPage === 'workouts') {
+      return renderWorkoutsPage();
+    } else if (currentPage === 'nutrition') {
+      return renderNutritionPage();
+    } else if (currentPage === 'goals') {
+      return renderGoalsPage();
+    } else {
+      return renderDashboard();
+    }
+  }
+
+  const renderAuthForm = () => {
+    if (currentPage === 'signup') {
+      return (
+        <div style={{ 
+          width: '100%',
+          maxWidth: '400px',
+          padding: '24px',
+          backgroundColor: 'white',
+          borderRadius: '16px',
+          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
+        }}>
+          <h2 style={{ 
+            fontSize: '24px', 
+            fontWeight: 'bold',
+            background: 'linear-gradient(to right, #2563eb, #7c3aed)',
+            WebkitBackgroundClip: 'text',
+            WebkitTextFillColor: 'transparent',
+            marginBottom: '8px'
+          }}>
+            Create Account
+          </h2>
+          <p style={{ color: '#6b7280', marginBottom: '24px' }}>
+            Join FitTrack to start your fitness journey
+          </p>
+          
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div>
+              <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Full Name</label>
+              <input 
+                type="text" 
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                style={{ 
+                  width: '100%',
+                  padding: '12px',
+                  border: '1px solid #d1d5db',
+                  borderRadius: '8px',
+                  fontSize: '16px'
+                }}
+                required 
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Email</label>
+              <input 
+                type="email" 
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                style={{ 
+                  width: '100%',
+                  padding: '12px',
+                  border: '1px solid #d1d5db',
+                  borderRadius: '8px',
+                  fontSize: '16px'
+                }}
+                required 
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Password</label>
+              <input 
+                type="password" 
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                style={{ 
+                  width: '100%',
+                  padding: '12px',
+                  border: '1px solid #d1d5db',
+                  borderRadius: '8px',
+                  fontSize: '16px'
+                }}
+                required 
+              />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div>
+                <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Height (cm)</label>
+                <input 
+                  type="number" 
+                  value={height}
+                  onChange={(e) => setHeight(e.target.value)}
+                  placeholder="175"
+                  style={{ 
+                    width: '100%',
+                    padding: '12px',
+                    border: '1px solid #d1d5db',
+                    borderRadius: '8px',
+                    fontSize: '16px'
+                  }}
+                  required 
+                />
+              </div>
+              <div>
+                <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Weight (kg)</label>
+                <input 
+                  type="number" 
+                  value={weight}
+                  onChange={(e) => setWeight(e.target.value)}
+                  placeholder="70"
+                  style={{ 
+                    width: '100%',
+                    padding: '12px',
+                    border: '1px solid #d1d5db',
+                    borderRadius: '8px',
+                    fontSize: '16px'
+                  }}
+                  required 
+                />
+              </div>
+            </div>
+            <button 
+              onClick={handleSignup}
+              disabled={loading}
+              style={{
+                width: '100%',
+                padding: '12px',
+                background: 'linear-gradient(to right, #3b82f6, #8b5cf6)',
+                color: 'white',
+                border: 'none',
+                borderRadius: '8px',
+                fontSize: '16px',
+                fontWeight: '600',
+                cursor: loading ? 'not-allowed' : 'pointer',
+                opacity: loading ? 0.6 : 1
+              }}
+            >
+              {loading ? 'Creating Account...' : 'Create Account'}
+            </button>
+            
+            <div style={{ 
+              textAlign: 'center',
+              padding: '12px',
+              fontSize: '14px',
+              color: '#6b7280'
+            }}>
+              Already have an account?{' '}
+              <button 
+                onClick={() => setCurrentPage('login')}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  color: '#3b82f6',
+                  cursor: 'pointer',
+                  textDecoration: 'underline'
+                }}
+              >
+                Login here
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Login form
+    return (
+      <div style={{ 
+        width: '100%',
+        maxWidth: '400px',
+        padding: '24px',
+        backgroundColor: 'white',
+        borderRadius: '16px',
+        boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
+      }}>
+        <h2 style={{ 
+          fontSize: '24px', 
+          fontWeight: 'bold',
+          background: 'linear-gradient(to right, #2563eb, #7c3aed)',
+          WebkitBackgroundClip: 'text',
+          WebkitTextFillColor: 'transparent',
+          marginBottom: '8px'
+        }}>
+          Welcome back
+        </h2>
+        <p style={{ color: '#6b7280', marginBottom: '24px' }}>
+          Login to your fitness dashboard
+        </p>
+        
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div>
+            <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Email</label>
+            <input 
+              type="email" 
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              style={{ 
+                width: '100%',
+                padding: '12px',
+                border: '1px solid #d1d5db',
+                borderRadius: '8px',
+                fontSize: '16px'
+              }}
+              required 
+            />
+          </div>
+          <div>
+            <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Password</label>
+            <input 
+              type="password" 
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              style={{ 
+                width: '100%',
+                padding: '12px',
+                border: '1px solid #d1d5db',
+                borderRadius: '8px',
+                fontSize: '16px'
+              }}
+              required 
+            />
+          </div>
+            <button 
+              onClick={handleLogin}
+              disabled={loading}
+              style={{
+                width: '100%',
+                padding: '12px',
+                background: 'linear-gradient(to right, #3b82f6, #8b5cf6)',
+                color: 'white',
+                border: 'none',
+                borderRadius: '8px',
+                fontSize: '16px',
+                fontWeight: '600',
+                cursor: loading ? 'not-allowed' : 'pointer',
+                opacity: loading ? 0.6 : 1
+              }}
+            >
+              {loading ? 'Logging in...' : 'Login'}
+            </button>
+          
+          <div style={{ 
+            marginTop: '16px', 
+            padding: '12px', 
+            backgroundColor: '#f3f4f6', 
+            borderRadius: '8px',
+            fontSize: '14px',
+            color: '#374151'
+          }}>
+            <strong>Demo Credentials:</strong><br/>
+            Email: alex@example.com<br/>
+            Password: password
+          </div>
+          
+          <div style={{ 
+            textAlign: 'center',
+            padding: '12px',
+            fontSize: '14px',
+            color: '#6b7280'
+          }}>
+            New here?{' '}
+            <button 
+              onClick={() => setCurrentPage('signup')}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#3b82f6',
+                cursor: 'pointer',
+                textDecoration: 'underline'
+              }}
+            >
+              Create an account
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div style={{ 
+      minHeight: '100vh', 
+      display: 'flex', 
+      alignItems: 'center', 
+      justifyContent: 'center',
+      backgroundColor: '#f9fafb',
+      padding: '24px'
+    }}>
+      {renderAuthForm()}
+    </div>
+  );
+}
+
+// Workout Form Component
+const WorkoutForm = ({ onSubmit }) => {
+  const [formData, setFormData] = useState({
+    type: '',
+    duration: '',
+    calories: '',
+    notes: ''
+  });
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (formData.type && formData.duration && formData.calories) {
+      try {
+        await onSubmit(formData);
+        setFormData({ type: '', duration: '', calories: '', notes: '' });
+        alert('Workout logged successfully!');
+      } catch (error) {
+        alert('Failed to log workout. Please try again.');
+      }
+    } else {
+      alert('Please fill in all required fields.');
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div>
+        <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Workout Type</label>
+        <select 
+          value={formData.type}
+          onChange={(e) => setFormData({...formData, type: e.target.value})}
+          style={{ 
+            width: '100%',
+            padding: '12px',
+            border: '1px solid #d1d5db',
+            borderRadius: '8px',
+            fontSize: '16px'
+          }}
+          required
+        >
+          <option value="">Select workout type</option>
+          <option value="Cardio">Cardio</option>
+          <option value="Strength Training">Strength Training</option>
+          <option value="Yoga">Yoga</option>
+          <option value="Swimming">Swimming</option>
+          <option value="Running">Running</option>
+          <option value="Cycling">Cycling</option>
+          <option value="Other">Other</option>
+        </select>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+        <div>
+          <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Duration (minutes)</label>
+          <input 
+            type="number" 
+            value={formData.duration}
+            onChange={(e) => setFormData({...formData, duration: e.target.value})}
+            style={{ 
+              width: '100%',
+              padding: '12px',
+              border: '1px solid #d1d5db',
+              borderRadius: '8px',
+              fontSize: '16px'
+            }}
+            required
+          />
+        </div>
+        <div>
+          <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Calories Burned</label>
+          <input 
+            type="number" 
+            value={formData.calories}
+            onChange={(e) => setFormData({...formData, calories: e.target.value})}
+            style={{ 
+              width: '100%',
+              padding: '12px',
+              border: '1px solid #d1d5db',
+              borderRadius: '8px',
+              fontSize: '16px'
+            }}
+            required
+          />
+        </div>
+      </div>
+      <div>
+        <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Notes (optional)</label>
+        <textarea 
+          value={formData.notes}
+          onChange={(e) => setFormData({...formData, notes: e.target.value})}
+          style={{ 
+            width: '100%',
+            padding: '12px',
+            border: '1px solid #d1d5db',
+            borderRadius: '8px',
+            fontSize: '16px',
+            resize: 'vertical',
+            minHeight: '80px'
+          }}
+          placeholder="How did the workout feel? Any specific exercises?"
+        />
+      </div>
+      <button 
+        type="submit"
+        style={{
+          padding: '12px',
+          background: 'linear-gradient(to right, #3b82f6, #8b5cf6)',
+          color: 'white',
+          border: 'none',
+          borderRadius: '8px',
+          fontSize: '16px',
+          fontWeight: '600',
+          cursor: 'pointer'
+        }}
+      >
+        Log Workout
+      </button>
+    </form>
+  );
+};
+
+// Nutrition Form Component
+const NutritionForm = ({ onSubmit }) => {
+  const [formData, setFormData] = useState({
+    food: '',
+    calories: '',
+    protein: '',
+    carbs: '',
+    fat: ''
+  });
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (formData.food && formData.calories && formData.protein && formData.carbs && formData.fat) {
+      try {
+        await onSubmit(formData);
+        setFormData({ food: '', calories: '', protein: '', carbs: '', fat: '' });
+        alert('Meal logged successfully!');
+      } catch (error) {
+        alert('Failed to log meal. Please try again.');
+      }
+    } else {
+      alert('Please fill in all fields.');
+    }
+  };
+
+  return (
+    <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <div>
+        <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Food/Meal</label>
+        <input 
+          type="text" 
+          value={formData.food}
+          onChange={(e) => setFormData({...formData, food: e.target.value})}
+          style={{ 
+            width: '100%',
+            padding: '12px',
+            border: '1px solid #d1d5db',
+            borderRadius: '8px',
+            fontSize: '16px'
+          }}
+          placeholder="e.g., Grilled Chicken Breast"
+          required
+        />
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr 1fr', gap: '12px' }}>
+        <div>
+          <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Calories</label>
+          <input 
+            type="number" 
+            value={formData.calories}
+            onChange={(e) => setFormData({...formData, calories: e.target.value})}
+            style={{ 
+              width: '100%',
+              padding: '12px',
+              border: '1px solid #d1d5db',
+              borderRadius: '8px',
+              fontSize: '16px'
+            }}
+            required
+          />
+        </div>
+        <div>
+          <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Protein (g)</label>
+          <input 
+            type="number" 
+            value={formData.protein}
+            onChange={(e) => setFormData({...formData, protein: e.target.value})}
+            style={{ 
+              width: '100%',
+              padding: '12px',
+              border: '1px solid #d1d5db',
+              borderRadius: '8px',
+              fontSize: '16px'
+            }}
+            required
+          />
+        </div>
+        <div>
+          <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Carbs (g)</label>
+          <input 
+            type="number" 
+            value={formData.carbs}
+            onChange={(e) => setFormData({...formData, carbs: e.target.value})}
+            style={{ 
+              width: '100%',
+              padding: '12px',
+              border: '1px solid #d1d5db',
+              borderRadius: '8px',
+              fontSize: '16px'
+            }}
+            required
+          />
+        </div>
+        <div>
+          <label style={{ display: 'block', color: '#374151', marginBottom: '4px' }}>Fat (g)</label>
+          <input 
+            type="number" 
+            value={formData.fat}
+            onChange={(e) => setFormData({...formData, fat: e.target.value})}
+            style={{ 
+              width: '100%',
+              padding: '12px',
+              border: '1px solid #d1d5db',
+              borderRadius: '8px',
+              fontSize: '16px'
+            }}
+            required
+          />
+        </div>
+      </div>
+      <button 
+        type="submit"
+        style={{
+          padding: '12px',
+          background: 'linear-gradient(to right, #3b82f6, #8b5cf6)',
+          color: 'white',
+          border: 'none',
+          borderRadius: '8px',
+          fontSize: '16px',
+          fontWeight: '600',
+          cursor: 'pointer'
+        }}
+      >
+        Log Meal
+      </button>
+    </form>
+  );
+};
+
+export default App;
